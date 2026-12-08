@@ -133,7 +133,7 @@ def health():
     return {
         "status": "ok",
         "watsonx_configured": watsonx.is_configured(),
-        "model_id": settings.WATSONX_MODEL_ID,
+        "model_id": settings.GEMINI_MODEL,
         "mode": (
             "live_watsonx"
             if watsonx.is_configured()
