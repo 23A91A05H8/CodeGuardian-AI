@@ -37,7 +37,7 @@ export default function Analyzer() {
         <div>
           <h1 className="text-2xl font-bold">Code Analyzer</h1>
           <p className="text-sm text-slate-400">
-            Powered by IBM watsonx.ai Granite models & heuristic security scanner
+           Powered by Google Gemini AI & heuristic security scanner
           </p>
         </div>
       </div>

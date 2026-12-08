@@ -27,7 +27,7 @@ export default function Sidebar() {
         </NavLink>
       ))}
       <div className="mt-auto pt-6 flex items-center gap-2 px-3 text-xs text-slate-500">
-        <ShieldCheck size={14} /> Powered by IBM watsonx.ai
+        <ShieldCheck size={14} /> Powered by Google Gemini
       </div>
     </aside>
   );

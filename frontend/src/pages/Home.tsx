@@ -22,7 +22,7 @@ export default function Home() {
         transition={{ duration: 0.5 }}
       >
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass-card text-sm text-slate-300 mb-8">
-          <ShieldCheck size={16} className="text-guardian-accent" /> Powered by IBM watsonx.ai · Granite Model
+          <ShieldCheck size={16} className="text-guardian-accent" /> Powered by Google Gemini AI
         </div>
 
         <h1 className="text-5xl md:text-6xl font-bold mb-4 bg-gradient-to-r from-guardian-blue via-guardian-purple to-guardian-accent bg-clip-text text-transparent">

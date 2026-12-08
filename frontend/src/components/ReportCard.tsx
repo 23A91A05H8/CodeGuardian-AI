@@ -91,7 +91,7 @@ export default function ReportCard({ result }: { result: AnalysisResult }) {
     if (result.quality_score) {
       md += `**Quality Score:** ${result.quality_score.score}/100\n`;
     }
-    md += `**Execution Mode:** ${result.mock_mode ? "Demo / Mock Mode" : "IBM watsonx.ai (Granite Model)"}\n\n---\n\n`;
+    md += `**Execution Mode:** ${result.mock_mode ? "Demo / Mock Mode" : "Google Gemini AI"}\n\n---\n\n`;
 
     if (result.explanation) {
       md += `## Purpose\n${result.explanation.purpose}\n\n`;
@@ -153,7 +153,7 @@ export default function ReportCard({ result }: { result: AnalysisResult }) {
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <Check size={13} /> IBM watsonx.ai Live
+              <Check size={13} /> Google Gemini Live
             </span>
           )}
         </div>

@@ -8,7 +8,7 @@ interface LoaderProps {
 
 const STEPS = [
   "Analyzing code structure & dependencies...",
-  "Running IBM watsonx.ai Granite inference...",
+  "Running Google Gemini AI analysis...",
   "Scanning for security vulnerabilities & bugs...",
   "Generating quality scores & actionable insights...",
 ];
