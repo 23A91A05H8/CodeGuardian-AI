@@ -1,139 +1,246 @@
 """
-Thin wrapper around IBM watsonx.ai for CodeGuardian AI.
+Gemini AI wrapper for CodeGuardian AI.
 
-* Uses the **chat** endpoint (what current Granite models such as
-  ``ibm/granite-4-h-small`` expect), asking for a JSON object, and falls back
-  to plain text generation if the installed SDK / model lacks chat support.
-* If WATSONX_API_KEY / WATSONX_PROJECT_ID are not configured, ``is_configured()``
-  returns False and the analyzer uses its heuristic fallback so the app stays
-  fully usable without credentials.
-* Failures never raise to the caller: ``generate_json`` returns
-  ``(parsed_or_None, reason_or_None)`` so the UI can show *why* a fallback
-  was used (bad API key, withdrawn model, unparsable output, ...).
+Uses Google's Gemini API to generate structured JSON responses.
+Keeps the existing interface so analyzer.py does not need
+to be rewritten during the provider migration.
 """
+
 import ast
 import json
 import logging
 import re
+import time
 from typing import Any, Optional, Tuple
+
+from google import genai
+from google.genai import types
 
 from config import settings
 
-logger = logging.getLogger("codeguardian.watsonx")
+logger = logging.getLogger("codeguardian.gemini")
 
-SYSTEM_PROMPT = (
-    "You are CodeGuardian AI, an expert code analysis engine. "
-    "Reply with a single valid JSON object only: no markdown fences, no commentary. "
-    "Escape newlines inside JSON strings as \\n."
-)
+SYSTEM_PROMPT = """
+You are CodeGuardian AI, an expert software engineer and code
+security analyst.
 
-_model = None
+Analyze the submitted source code carefully.
+
+Identify:
+- Logical errors
+- Runtime errors
+- Boundary condition errors
+- Memory management problems
+- Security vulnerabilities
+- Code quality issues
+
+Do not invent issues. Only report problems supported by the code.
+
+Return one valid JSON object matching the requested analysis.
+Do not include Markdown fences or additional commentary.
+"""
+
+# Retry only temporary capacity, rate-limit, and server errors.
+# The Google SDK may also retry internally; this is a small outer retry
+# to handle temporary failures that remain after the SDK's own retries.
+MAX_RETRIES = 3
+INITIAL_RETRY_DELAY_SECONDS = 2
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+_client = None
 
 
 def is_configured() -> bool:
-    return settings.is_watsonx_configured
+    """Check whether Gemini credentials are configured."""
+    return settings.is_gemini_configured
 
 
-def _get_model():
-    """Lazily construct the watsonx ModelInference client (not cached on failure)."""
-    global _model
-    if _model is not None:
-        return _model
+def _get_client():
+    """Create and cache the Gemini client."""
+    global _client
 
-    from ibm_watsonx_ai import Credentials
-    from ibm_watsonx_ai.foundation_models import ModelInference
+    if _client is None:
+        if not settings.GEMINI_API_KEY:
+            raise ValueError("GEMINI_API_KEY is missing.")
 
-    credentials = Credentials(url=settings.WATSONX_URL, api_key=settings.WATSONX_API_KEY)
-    _model = ModelInference(
-        model_id=settings.WATSONX_MODEL_ID,
-        credentials=credentials,
-        project_id=settings.WATSONX_PROJECT_ID,
-    )
-    return _model
+        _client = genai.Client(
+            api_key=settings.GEMINI_API_KEY
+        )
+
+    return _client
 
 
 def extract_json(raw_text: str) -> Optional[Any]:
-    """Extract JSON from LLM output, tolerating fences, prose, raw newlines and trailing commas."""
+    """Extract valid JSON from Gemini output."""
+
     if not raw_text or not raw_text.strip():
         return None
 
     text = raw_text.strip()
     candidates = []
 
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE)
+    fence = re.search(
+        r"```(?:json)?\s*([\s\S]*?)\s*```",
+        text,
+        re.IGNORECASE
+    )
+
     if fence:
         candidates.append(fence.group(1).strip())
+
     candidates.append(text)
 
-    first_obj, last_obj = text.find("{"), text.rfind("}")
+    first_obj = text.find("{")
+    last_obj = text.rfind("}")
+
     if first_obj != -1 and last_obj > first_obj:
         candidates.append(text[first_obj:last_obj + 1])
-    first_arr, last_arr = text.find("["), text.rfind("]")
+
+    first_arr = text.find("[")
+    last_arr = text.rfind("]")
+
     if first_arr != -1 and last_arr > first_arr:
         candidates.append(text[first_arr:last_arr + 1])
 
     for candidate in candidates:
-        for variant in (candidate, re.sub(r",\s*([}\]])", r"\1", candidate)):
-            try:
-                # strict=False tolerates raw newlines/tabs inside strings (typical for code-in-JSON)
-                return json.loads(variant, strict=False)
-            except Exception:  # noqa: BLE001
-                pass
+        variants = [
+            candidate,
+            re.sub(r",\s*([}\]])", r"\1", candidate)
+        ]
 
-    # Last resort: Python-literal style output (single quotes, None/True/False)
-    for candidate in candidates[1:]:
+        for variant in variants:
+            try:
+                return json.loads(variant, strict=False)
+            except (ValueError, TypeError):
+                continue
+
+    for candidate in candidates:
         try:
             value = ast.literal_eval(candidate)
+
             if isinstance(value, (dict, list)):
                 return value
-        except Exception:  # noqa: BLE001
-            pass
+
+        except (ValueError, SyntaxError, TypeError):
+            continue
+
     return None
 
 
-def _call_model(prompt: str) -> str:
-    model = _get_model()
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": prompt},
-    ]
+def _get_status_code(exc: Exception) -> Optional[int]:
+    """Extract an HTTP status code from a Gemini SDK exception."""
+    status = getattr(exc, "code", None)
 
-    if hasattr(model, "chat"):
-        base_params = {"temperature": 0, "max_tokens": settings.WATSONX_MAX_TOKENS}
-        try:
-            response = model.chat(messages=messages, params={**base_params, "response_format": {"type": "json_object"}})
-        except Exception as exc:  # noqa: BLE001
-            # Some models/deployments reject response_format; retry without it.
-            logger.info("chat with response_format failed (%s); retrying without it", exc)
-            response = model.chat(messages=messages, params=base_params)
-        content = response["choices"][0]["message"].get("content")
-        if isinstance(content, list):  # content-parts format
-            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        return content or ""
+    if status is None:
+        status = getattr(exc, "status_code", None)
 
-    return model.generate_text(
-        prompt=f"{SYSTEM_PROMPT}\n\n{prompt}",
-        params={"decoding_method": "greedy", "max_new_tokens": settings.WATSONX_MAX_TOKENS},
+    try:
+        return int(status) if status is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_retryable_error(exc: Exception) -> bool:
+    """Return True only for temporary API errors worth retrying."""
+    status_code = _get_status_code(exc)
+
+    if status_code in RETRYABLE_STATUS_CODES:
+        return True
+
+    # Some SDK/API errors expose the status in their message rather
+    # than as a numeric attribute.
+    message = str(exc).upper()
+    return any(
+        marker in message
+        for marker in (
+            "429 RESOURCE_EXHAUSTED",
+            "500 INTERNAL",
+            "502 BAD GATEWAY",
+            "503 UNAVAILABLE",
+            "504 GATEWAY TIMEOUT",
+        )
     )
 
 
-def generate_json(prompt: str) -> Tuple[Optional[Any], Optional[str]]:
+def _call_model(prompt: str) -> str:
+    """Send the analysis prompt to Gemini, retrying temporary failures."""
+
+    client = _get_client()
+
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            response = client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    temperature=0,
+                    max_output_tokens=8192,
+                    response_mime_type="application/json",
+                ),
+            )
+
+            return response.text or ""
+
+        except Exception as exc:
+            if attempt >= MAX_RETRIES or not _is_retryable_error(exc):
+                raise
+
+            delay = INITIAL_RETRY_DELAY_SECONDS * (2 ** attempt)
+
+            logger.warning(
+                "Temporary Gemini API error (attempt %s/%s). "
+                "Retrying in %s seconds: %s",
+                attempt + 1,
+                MAX_RETRIES + 1,
+                delay,
+                str(exc)[:200],
+            )
+
+            time.sleep(delay)
+
+    # The loop either returns a response or raises the last exception.
+    raise RuntimeError("Gemini request ended without a response.")
+
+
+def generate_json(
+    prompt: str
+) -> Tuple[Optional[Any], Optional[str]]:
     """
-    Returns (parsed_json, None) on success or (None, human_readable_reason) on failure.
+    Return (parsed_json, None) on success.
+
+    Return (None, reason) if configuration, API call,
+    or JSON parsing fails.
     """
+
     if not is_configured():
-        return None, "watsonx.ai credentials are not configured (demo mode)."
+        return None, "Gemini API key is not configured (demo mode)."
 
     try:
         raw_text = _call_model(prompt)
-    except Exception as exc:  # noqa: BLE001
-        reason = f"watsonx.ai request failed ({settings.WATSONX_MODEL_ID}): {str(exc)[:300]}"
-        logger.warning(reason)
+
+    except Exception as exc:
+        reason = (
+            f"Gemini API request failed "
+            f"({settings.GEMINI_MODEL}): {str(exc)[:300]}"
+        )
+
+        logger.exception("Gemini API request failed")
         return None, reason
 
     parsed = extract_json(raw_text)
+
     if parsed is None:
-        reason = "watsonx.ai returned a response that was not valid JSON (it may have been truncated)."
-        logger.warning("%s Raw preview: %s", reason, (raw_text or "")[:200])
+        reason = (
+            "Gemini returned an invalid or empty JSON response."
+        )
+
+        logger.warning(
+            "%s Response preview: %s",
+            reason,
+            (raw_text or "")[:200]
+        )
+
         return None, reason
+
     return parsed, None

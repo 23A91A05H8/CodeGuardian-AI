@@ -1,7 +1,7 @@
 
 """
 CodeGuardian AI — AI Service
-FastAPI microservice that fronts IBM watsonx.ai (Granite models) for all
+FastAPI microservice powered by Google Gemini for AI-based code analysis.
 code-analysis modules: explanation, bug detection, security scanning,
 refactoring, test generation, and documentation generation.
 """
@@ -30,7 +30,7 @@ from utils.helpers import require_non_empty_code
 
 app = FastAPI(
     title="CodeGuardian AI — AI Service",
-    description="IBM watsonx.ai powered code analysis microservice",
+    description="Google Gemini powered code analysis microservice",
     version="1.0.0",
 )
 

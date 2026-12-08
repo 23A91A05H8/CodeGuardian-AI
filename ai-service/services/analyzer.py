@@ -1,7 +1,7 @@
 """
 Core analysis orchestration for CodeGuardian AI.
 
-For each analysis type: build the prompt, try watsonx.ai, normalize whatever the
+For each analysis type: build the prompt, try Google Gemini, normalize whatever the
 model returns into the strict schema, and - if anything goes wrong at any stage -
 fall back to a deterministic heuristic analyzer so the user always gets a result.
 The reason for a fallback is returned so the UI can explain it.
@@ -64,7 +64,7 @@ def _run(analysis_type: str, req: CodeRequest) -> Tuple[dict, bool, Optional[str
         try:
             return normalize_result(analysis_type, raw), False, None
         except ValueError as exc:
-            reason = f"watsonx.ai returned an unusable response: {exc}."
+            reason = f"Gemini returned an unusable response: {exc}."
             logger.warning(reason)
 
     return _mock(analysis_type, req, language), True, reason
@@ -338,7 +338,7 @@ def _mock_bugs(code: str, language: str) -> dict:
         issues.append(_issue(
             "No obvious bugs detected", "low",
             "The built-in heuristic scan found no clear logical or runtime problems. "
-            "Connect watsonx.ai credentials for a deeper, model-based review.",
+            "Connect Gemini API credentials for a deeper, model-based review.",
             "Add unit tests covering empty input, null values and boundary conditions."))
     real = [i for i in issues if i["title"] != "No obvious bugs detected"]
     return {"issues": issues,
@@ -488,14 +488,14 @@ def _mock(analysis_type: str, req: CodeRequest, language: str) -> dict:
             "generic": "// TODO: add tests for the analyzed code\n",
         }
         return {"framework": framework, "test_code": samples[framework],
-                "notes": "Starter scaffold generated in demo mode - connect watsonx.ai for tests tailored to your code."}
+                "notes": "Starter scaffold generated in demo mode - connect Gemini API for tests tailored to your code."}
 
     if analysis_type == "docs":
         title = first_def or "This module"
         return {
             "documentation": f"## {title}\n\n**Overview**\n\nAuto-generated documentation for the submitted {language} code."
                              + ("\n\n**Functions**\n\n" + "\n".join(f"- `{f}()`" for f in _extract_functions(code)) if _extract_functions(code) else "")
-                             + f"\n\n**Usage**\n\n```{language}\n{code[:300]}\n```\n\n**Notes**\n\nConnect watsonx.ai credentials for richer, context-aware documentation.",
+                             + f"\n\n**Usage**\n\n```{language}\n{code[:300]}\n```\n\n**Notes**\n\nConnect Gemini API credentials for richer, context-aware documentation.",
             "format": "markdown",
         }
 

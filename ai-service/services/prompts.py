@@ -1,6 +1,6 @@
 """
 Prompt templates for each CodeGuardian AI analysis module.
-These are sent to the IBM Granite model via watsonx.ai.
+These prompts are sent to Google Gemini for AI-powered code analysis.
 Every prompt instructs the model to return ONLY strict JSON so the
 response can be parsed directly into the corresponding Pydantic schema.
 """
@@ -27,21 +27,45 @@ CODE:
 {code}
 ```"""
 
-BUG_DETECTION_PROMPT = """You are CodeGuardian AI, an expert code reviewer.
-Review this {language} code.
 
-Find:
-- Logical bugs
-- Runtime errors
-- Edge cases not handled
-- Performance issues
+BUG_DETECTION_PROMPT = """You are CodeGuardian AI, an expert software engineer
+and code reviewer.
 
-Respond ONLY with valid JSON, no prose, no markdown fences:
+Perform a careful, line-by-line analysis of this {language} code.
+
+Identify actual defects, including:
+- Logical errors and incorrect comparisons.
+- Array, vector, string and pointer out-of-bounds access.
+- Off-by-one errors in loops and indexing.
+- Division by zero and incorrect integer division.
+- Incorrect variable initialization and updates.
+- Runtime errors and memory management problems.
+- Missing handling of empty inputs and boundary conditions.
+- Performance problems that materially affect correctness.
+
+IMPORTANT:
+1. Examine loop conditions carefully, especially <= versus <.
+2. Check every array or collection access against valid indices.
+3. Verify calculations, data types and comparison operators.
+4. Do not assume code is correct merely because it compiles.
+5. Report only genuine issues supported by the submitted code.
+6. Include the exact source line number for each issue.
+7. Do not invent bugs or report harmless style preferences as bugs.
+8. If no actual bugs are found, return an empty issues array.
+
+Respond ONLY with valid JSON, no Markdown fences:
+
 {{
   "issues": [
-    {{"title": "string", "severity": "low|medium|high|critical", "description": "string", "line": number_or_null, "recommendation": "string"}}
+    {{
+      "title": "Short bug title",
+      "severity": "low|medium|high|critical",
+      "description": "Explain the exact problem and its impact",
+      "line": 1,
+      "recommendation": "Specific correction"
+    }}
   ],
-  "summary": "string"
+  "summary": "Concise summary of findings"
 }}
 
 CODE:

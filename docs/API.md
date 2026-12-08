@@ -68,7 +68,7 @@ Base URL: `http://localhost:8000`
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | Liveness + whether watsonx.ai is configured |
+| GET | `/health` | Liveness + whether Google Gemini is configured |
 | POST | `/analyze/code` | Code explanation |
 | POST | `/analyze/bugs` | Bug detection |
 | POST | `/analyze/security` | Security scan |
@@ -87,7 +87,7 @@ Every AI-service response (and the `result` object stored in each analysis) incl
 
 | Field | Meaning |
 |---|---|
-| `mock_mode` | `true` when the built-in heuristic analyzer produced the result instead of watsonx.ai |
+| `mock_mode` | `true` when the built-in heuristic analyzer produced the result instead of live Gemini analysis |
 | `fallback_reason` | Human-readable reason when `mock_mode` is `true` (credentials missing, request failed, unparsable/empty model output); otherwise `null` |
 
 The AI service never answers an analysis request with HTTP 500 because of imperfect model output: responses are normalized (severity casing, line numbers, list/string coercion, wrapped objects, fenced or slightly malformed JSON) and, if still unusable, replaced by heuristic output with a `fallback_reason`.
